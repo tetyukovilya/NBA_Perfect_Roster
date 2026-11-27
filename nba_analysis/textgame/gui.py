@@ -121,6 +121,7 @@ class GameApp:
         self._prev_pos: dict[int, tuple[float, float]] = {}
         self._running = False
         self._pump_running = False
+        self._brain = None  # кэш загруженной нейросети (torch грузится лениво)
 
         self._draw_court()
         # Данные грузим сразу после отрисовки окна, чтобы комбобоксы
@@ -157,6 +158,10 @@ class GameApp:
                   ).pack(side="left", padx=8)
         self.btn = ttk.Button(bar2, text="Играть", command=self.start_game)
         self.btn.pack(side="left", padx=8)
+        # Нейросеть (PlayerBrain) за команду A; веса грузятся лениво.
+        self.brain_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar2, text="Нейросеть за A",
+                        variable=self.brain_var).pack(side="left", padx=8)
         self.roster_hint = tk.StringVar(value="играют готовые пятёрки")
         ttk.Label(bar2, textvariable=self.roster_hint,
                   foreground="#666").pack(side="left", padx=8)
@@ -402,12 +407,27 @@ class GameApp:
 
         def run() -> None:
             try:
+                brain_a = None
+                if self.brain_var.get():
+                    try:
+                        from .brain import DEFAULT_WEIGHTS, PlayerBrain
+                        if self._brain is None:
+                            self._brain = PlayerBrain.load(DEFAULT_WEIGHTS)
+                        brain_a = self._brain
+                        self._queue.put(("line",
+                                         f"Нейросеть играет за «{lu_a.name}» "
+                                         f"(веса: {DEFAULT_WEIGHTS.name})"))
+                    except Exception as exc:
+                        self._queue.put(("line",
+                                         f"НЕЙРОСЕТЬ НЕДОСТУПНА: {exc!r} — "
+                                         "играю эвристиками"))
                 score_a, score_b = simulate_game(
                     lu_a, lu_b, self.data.context,
                     possessions=possessions, seed=seed,
                     show_court_first=False,
                     printer=self._engine_line,
                     on_tick=self._engine_tick,
+                    brain_a=brain_a,
                 )
                 self._queue.put(("done", f"Готово: {lu_a.name} {score_a} — {score_b} {lu_b.name} (seed={seed})"))
             except Exception as exc:  # ошибку — в лог, а не в молчание
