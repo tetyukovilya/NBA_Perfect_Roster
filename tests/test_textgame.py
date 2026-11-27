@@ -157,3 +157,18 @@ def test_brain_plays_full_game():
     )
     assert isinstance(score_a, int) and isinstance(score_b, int)
     assert any("ИТОГ" in line for line in printed)
+
+
+def test_training_loop_runs(tmp_path):
+    """Тренировочный цикл (ротация seed + antithetic + held-out) работает
+    end-to-end на микро-параметрах и сохраняет веса."""
+    pytest.importorskip("torch")
+    from nba_analysis.textgame.training import train
+
+    out = tmp_path / "w.json"
+    logs = []
+    train(generations=1, pop=1, games=1, possessions=4, base_seed=7,
+          out_path=out, workers=1, log=logs.append)
+    assert out.exists()
+    text = "\n".join(logs)
+    assert "Held-out" in text and "поколение" in text
