@@ -99,13 +99,15 @@ OnTick = Callable[[TickSnapshot], None]
 _DEFAULT_SIM_CFG = SimulationConfig()
 
 
-def _setup(lineup: Lineup, ctx, rng) -> list[PlayerAgent]:
+def _setup(lineup: Lineup, ctx, rng, brain=None) -> list[PlayerAgent]:
     agents = []
     for pos, player in lineup.slots():
         x, y = SPOTS.get(pos, (8.0, 0.0))
         profile = build_profile(player, ctx, cfg=_DEFAULT_SIM_CFG)
-        agents.append(PlayerAgent(profile, pos, x + rng.uniform(-0.5, 0.5),
-                                  y + rng.uniform(-0.5, 0.5), rng))
+        agent = PlayerAgent(profile, pos, x + rng.uniform(-0.5, 0.5),
+                            y + rng.uniform(-0.5, 0.5), rng)
+        agent.brain = brain
+        agents.append(agent)
     return agents
 
 
@@ -212,7 +214,8 @@ def simulate_possession(
             decision = Decision(Action.SHOOT)
         else:
             others = [a for i, a in enumerate(offense) if i != handler_idx]
-            decision = handler.decide_with_ball(zone, nearest_dist, tick, others)
+            decision = handler.decide_with_ball(zone, nearest_dist, tick, others,
+                                                TICKS_PER_POSSESSION)
 
         # 3. Исполнение.
         if decision.action is Action.FAKE:
@@ -379,6 +382,8 @@ def simulate_game(
     show_court_first: bool = True,
     printer=print,
     on_tick: OnTick | None = None,
+    brain_a=None,
+    brain_b=None,
 ) -> tuple[int, int]:
     """Короткая показательная игра между двумя пятёрками (play-by-play).
 
@@ -386,11 +391,12 @@ def simulate_game(
     фолы обнуляются. В конце — сводка личных фолов. Весь вывод идёт
     через printer (GUI подставляет свой обработчик), а on_tick получает
     снимок площадки каждый тик — для анимации.
+    brain_a/brain_b — PlayerBrain для команды (None — эвристики).
     """
     rng = random.Random(seed)
     court = Court()
-    team_a = _setup(lineup_a, ctx, rng)
-    team_b = _setup(lineup_b, ctx, rng)
+    team_a = _setup(lineup_a, ctx, rng, brain=brain_a)
+    team_b = _setup(lineup_b, ctx, rng, brain=brain_b)
     state = GameState()
     score_a = score_b = 0
     half = possessions // 2

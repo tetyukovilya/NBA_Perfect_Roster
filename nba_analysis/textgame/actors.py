@@ -77,6 +77,8 @@ class PlayerAgent:
         self.personal_fouls = 0
         # Домашняя точка расстановки — сюда игрок встаёт в новом владении.
         self.home = (x, y)
+        # Нейросетевая политика (PlayerBrain); None — эвристики.
+        self.brain = None
 
     @property
     def name(self) -> str:
@@ -101,7 +103,28 @@ class PlayerAgent:
         nearest_def_dist: float,
         tick: int,
         teammates: list["PlayerAgent"],
+        ticks_total: int = 12,
     ) -> Decision:
+        # Нейросетевая политика: сеть выбирает действие и цель паса,
+        # исходы по-прежнему разыгрывает движок из PlayerProfile.
+        if self.brain is not None:
+            from .brain import ACTION_ORDER, decide, extract_features
+            feats = extract_features(
+                zone.value, nearest_def_dist, tick, ticks_total,
+                self.profile, self.open_until >= tick, teammates,
+            )
+            act_idx, tgt_idx = decide(self.brain, feats)
+            action = Action[ACTION_ORDER[act_idx]]
+            if action is Action.PASS and teammates:
+                return Decision(Action.PASS, teammates[tgt_idx % len(teammates)])
+            if action is Action.DRIVE:
+                return Decision(Action.DRIVE, (0.5, 0.0))
+            if action is Action.MOVE:
+                side = 1.0 if self.y <= 0 else -1.0
+                return Decision(Action.MOVE,
+                                (max(self.x - 2.0, 3.0), min(self.y + 3.0 * side, 6.5)))
+            return Decision(action)
+
         rng = self.rng
         p = self.profile
         beat_open = self.open_until >= tick  # защитник уже обыгран

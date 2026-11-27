@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import random
 
+import pytest
+
 from nba_analysis.config import AnalysisConfig
 from nba_analysis.pipeline import build_lineups, load_dataset
 from nba_analysis.profiles import build_profile
@@ -116,3 +118,42 @@ def test_on_tick_and_printer_hooks():
     assert isinstance(score_a, int) and isinstance(score_b, int)
     assert any("ИТОГ" in line for line in printed)
 
+
+
+def test_brain_forward_and_roundtrip(tmp_path):
+    """Сеть даёт легальное действие и сохраняется/загружается без потерь."""
+    torch = pytest.importorskip("torch")
+    from nba_analysis.textgame.brain import (ACTION_ORDER, N_FEATURES,
+                                            PlayerBrain, decide)
+    torch.manual_seed(0)
+    brain = PlayerBrain()
+    feats = [0.1] * N_FEATURES
+    act, tgt = decide(brain, feats)
+    assert 0 <= act < len(ACTION_ORDER)
+    assert 0 <= tgt < 4
+
+    path = tmp_path / "w.json"
+    brain.save(path)
+    loaded = PlayerBrain.load(path)
+    assert decide(loaded, feats) == (act, tgt)
+
+
+def test_brain_plays_full_game():
+    """Команда с сетью доигрывает матч до конца (короткая игра)."""
+    pytest.importorskip("torch")
+    from nba_analysis.config import AnalysisConfig
+    from nba_analysis.pipeline import build_lineups, load_dataset
+    from nba_analysis.textgame.brain import PlayerBrain
+    from nba_analysis.textgame.engine import simulate_game
+
+    cfg = AnalysisConfig()
+    data = load_dataset(cfg)
+    a, b = build_lineups(cfg, data)[:2]
+    printed = []
+    score_a, score_b = simulate_game(
+        a, b, data.context, possessions=4, seed=9,
+        show_court_first=False, printer=printed.append,
+        brain_a=PlayerBrain(),
+    )
+    assert isinstance(score_a, int) and isinstance(score_b, int)
+    assert any("ИТОГ" in line for line in printed)
